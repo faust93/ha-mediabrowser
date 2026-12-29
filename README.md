@@ -226,7 +226,7 @@ Plays the specified item
 Example (unique identifier):
 
 ```yaml
-service: mediaplayer.play_media
+service: media_player.play_media
 target:
   entity_id: media_player.myflix_childroom
 data:
@@ -236,12 +236,21 @@ data:
 Example (search):
 
 ```yaml
-service: mediaplayer.play_media
+service: media_player.play_media
 target:
   entity_id: media_player.myflix_childroom
 data:
   media_content_id: {"name_starts_with" : "Avatar", "include_item_types" : "Movie"}
   media_content_type: movie
+```
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.bedroom_wiim_pro_3d64_ha_wiim_pro_3d64
+data:
+  media_content_type: music
+  media_content_id: '{"genres":"rock","recursive":"true","sort_by":"Random","limit":25}'
 ```
 
 ## Events

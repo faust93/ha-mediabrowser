@@ -39,7 +39,7 @@ def snake_case(name: str):
 
 def camel_case(name: str):
     "Converts a string to camel case"
-    name = "".join([part.capitalize() for part in name.split("_")])
+    return "".join([part.capitalize() for part in name.split("_")])
 
 
 def get_image_url(

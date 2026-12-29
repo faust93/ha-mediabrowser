@@ -326,6 +326,27 @@ class MediaBrowserPlayer(MediaBrowserEntity, MediaPlayerEntity):
             via_device=(DOMAIN, self.hub.server_id or ""),
         )
 
+    async def async_send_command(self, command, arguments=None):
+        if self._session is not None:
+            await self.hub.async_command(
+                self._session_key,
+                command,
+                data=arguments,
+            )
+
+    async def async_send_message(self, text, header=None, timeout=None):
+        if self._session is not None:
+            arguments = {"Text": text}
+            if header is not None:
+                arguments["Header"] = header
+            if timeout is not None:
+                arguments["TimeoutMs"] = int(timeout) * 1000
+            await self.hub.async_command(
+                self._session_key,
+                "DisplayMessage",
+                data=arguments,
+            )
+
     async def async_media_seek(self, position: float) -> None:
         if self._session is not None:
             await self.hub.async_play_command(
@@ -415,11 +436,15 @@ class MediaBrowserPlayer(MediaBrowserEntity, MediaPlayerEntity):
 
     async def _async_play_media_json(self, media_id: str) -> str:
         params = camel_cased_json(json.loads(media_id)) or {}
-        params["Limit"] = 1
         try:
-            items = (await self.hub.async_get_items(params))[Response.ITEMS][0]
+            response = await self.hub.async_get_items(params)
+            results = response.get(Response.ITEMS) or []
+            if not results:
+                raise NotFoundError(
+                    f"Cannot find any item with the specified parameters: {params}"
+                ) from err
         except (KeyError, IndexError) as err:
             raise NotFoundError(
                 "Cannot find any item with the specified parameters"
             ) from err
-        return items[0]["Id"]
+        return ",".join(str(item["Id"]) for item in results)
