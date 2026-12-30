@@ -2,6 +2,7 @@
 
 
 from datetime import datetime
+import json
 import logging
 import re
 from sys import getsizeof
@@ -214,6 +215,20 @@ def camel_cased_json(original: Any | None) -> Any | None:
         return [camel_cased_json(item) for item in original]
     else:
         return original
+
+
+def parse_media_query(value: str) -> dict[str, Any]:
+    """Parse a JSON media query and convert its keys to camel case."""
+    try:
+        query = json.loads(value)
+    except (TypeError, ValueError) as err:
+        raise ValueError("Media query must be valid JSON") from err
+
+    if not isinstance(query, dict):
+        raise ValueError("Media query must be a JSON object")
+
+    converted = camel_cased_json(query)
+    return converted if isinstance(converted, dict) else {}
 
 
 def autolog(message):

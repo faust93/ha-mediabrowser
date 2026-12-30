@@ -287,6 +287,7 @@ class Query(StrEnum):
     PARENT_ID = "ParentId"
     PERSON_IDS = "PersonIds"
     RECURSIVE = "Recursive"
+    SEARCH_TERM = "SearchTerm"
     SORT_BY = "SortBy"
     SORT_ORDER = "SortOrder"
     STUDIO_IDS = "StudioIds"

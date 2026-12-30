@@ -1,6 +1,5 @@
 """Media Player for the Media Browser (Emby/Jellyfin) integration."""
 
-import json
 import logging
 from datetime import datetime
 from typing import Any, Callable
@@ -15,8 +14,11 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
     MediaType,
     RepeatMode,
+    SearchMedia,
+    SearchMediaQuery,
 )
 from homeassistant.components.media_player.browse_media import BrowseMedia
+from homeassistant.components.media_player.errors import SearchError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.entity_platform import (
@@ -27,7 +29,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.core import HomeAssistant
 from .hub import MediaBrowserHub
 
-from .browse_media import async_browse_media_id
+from .browse_media import async_browse_media, async_browse_media_id
 from .const import (
     CONF_PURGE_PLAYERS,
     DATA_HUB,
@@ -41,20 +43,23 @@ from .const import (
     EntityType,
     ImageType,
     Item,
+    ItemType,
     Manufacturer,
     PlayState,
+    Query,
     Response,
     Session,
+    Value,
 )
 
 from .entity import MediaBrowserEntity
 from .errors import NotFoundError
 from .helpers import (
-    camel_cased_json,
     extract_player_key,
     get_image_url,
     as_float,
     as_int,
+    parse_media_query,
 )
 
 VOLUME_RATIO = 100
@@ -80,6 +85,37 @@ REPEAT_HA_TO_MB = {
 
 
 REPEAT_MB_TO_HA = {v: k for k, v in REPEAT_HA_TO_MB.items()}
+
+SEARCH_MEDIA_TYPE_TO_ITEM_TYPES: dict[str, tuple[str, ...]] = {
+    MediaType.MOVIE: (ItemType.MOVIE,),
+    MediaType.MUSIC: (
+        ItemType.MUSIC_ALBUM,
+        ItemType.MUSIC_ARTIST,
+        ItemType.AUDIO,
+        ItemType.AUDIO_BOOK,
+    ),
+    MediaType.TRACK: (ItemType.AUDIO,),
+    MediaType.ALBUM: (ItemType.MUSIC_ALBUM,),
+    MediaType.ARTIST: (ItemType.MUSIC_ARTIST, ItemType.ARTIST),
+    MediaType.TVSHOW: (ItemType.SERIES,),
+    MediaType.SEASON: (ItemType.SEASON,),
+    MediaType.EPISODE: (ItemType.EPISODE,),
+    MediaType.VIDEO: (
+        ItemType.MOVIE,
+        ItemType.EPISODE,
+        ItemType.VIDEO,
+        ItemType.MUSIC_VIDEO,
+        ItemType.RECORDING,
+    ),
+    MediaType.PLAYLIST: (ItemType.PLAYLIST,),
+    MediaType.IMAGE: (ItemType.PHOTO,),
+    MediaType.GENRE: (ItemType.GENRE, ItemType.MUSIC_GENRE),
+    MediaType.CHANNEL: (
+        ItemType.CHANNEL,
+        ItemType.TV_CHANNEL,
+        ItemType.LIVE_TV_CHANNEL,
+    ),
+}
 
 spawned_players: set[str] = set()
 
@@ -280,6 +316,7 @@ class MediaBrowserPlayer(MediaBrowserEntity, MediaPlayerEntity):
             self._attr_supported_features |= (
                 MediaPlayerEntityFeature.BROWSE_MEDIA
                 | MediaPlayerEntityFeature.PLAY_MEDIA
+                | MediaPlayerEntityFeature.SEARCH_MEDIA
                 | MediaPlayerEntityFeature.PAUSE
                 | MediaPlayerEntityFeature.STOP
             )
@@ -423,6 +460,44 @@ class MediaBrowserPlayer(MediaBrowserEntity, MediaPlayerEntity):
             )
         return None
 
+    async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
+        if self._session is None:
+            return SearchMedia(result=[])
+
+        params: dict[str, Any] = {Query.RECURSIVE: Value.TRUE}
+        if query.media_content_type and (
+            item_types := SEARCH_MEDIA_TYPE_TO_ITEM_TYPES.get(
+                query.media_content_type
+            )
+        ):
+            params[Query.INCLUDE_ITEM_TYPES] = ",".join(item_types)
+
+        params[Query.SEARCH_TERM] = query.search_query
+        if query.media_content_id:
+            if query.media_content_id.startswith("{"):
+                try:
+                    params.update(parse_media_query(query.media_content_id))
+                except ValueError as err:
+                    raise SearchError(str(err)) from err
+            else:
+                params[Query.PARENT_ID] = query.media_content_id
+
+        response = await self.hub.async_get_items(params)
+        playable_types = self._session.get(Session.PLAYABLE_MEDIA_TYPES)
+        filter_classes = query.media_filter_classes
+        results: list[BrowseMedia] = []
+        for item in response.get(Response.ITEMS) or []:
+            if Item.ID not in item:
+                continue
+            result = await async_browse_media(
+                self.hub, item, playable_types, False
+            )
+            if filter_classes and result.media_class not in filter_classes:
+                continue
+            results.append(result)
+
+        return SearchMedia(result=results)
+
     async def async_play_media(
         self, media_type: MediaType | str, media_id: str, **kwargs: Any
     ) -> None:
@@ -435,16 +510,21 @@ class MediaBrowserPlayer(MediaBrowserEntity, MediaPlayerEntity):
             await self.hub.async_play(self._session_key, params)
 
     async def _async_play_media_json(self, media_id: str) -> str:
-        params = camel_cased_json(json.loads(media_id)) or {}
+        try:
+            params = parse_media_query(media_id)
+        except ValueError as err:
+            raise NotFoundError("Cannot parse media query") from err
+
         try:
             response = await self.hub.async_get_items(params)
             results = response.get(Response.ITEMS) or []
-            if not results:
-                raise NotFoundError(
-                    f"Cannot find any item with the specified parameters: {params}"
-                ) from err
         except (KeyError, IndexError) as err:
             raise NotFoundError(
                 "Cannot find any item with the specified parameters"
             ) from err
+
+        if not results:
+            raise NotFoundError(
+                f"Cannot find any item with the specified parameters: {params}"
+            )
         return ",".join(str(item["Id"]) for item in results)

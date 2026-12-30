@@ -20,6 +20,7 @@ This integration support both media server types and can manage multiple servers
 - [Services][services] for sending commands or messages to active sessions
 - [Server Button](#buttons) for rescanning, rebooting or stopping your server
 - [Play Media Service][play_media] allowing you to play anything from your libraries based on various search criteria
+- [Search Media Service][search_media] allowing you to search your libraries with Home Assistant's `media_player.search_media` action
 - [Events][events] for pretty much every message sent by the server
 
 ## Install from Home Assistant Marketplace
@@ -31,7 +32,7 @@ This integration support both media server types and can manage multiple servers
 3. Select **Install** on the MediaBrowser page. Restart Home Assistant if Marketplace prompts you to.
 4. If the setup form does not open automatically, go to **Settings → Devices & services → Add integration** and search for **MediaBrowser**. Follow the [configuration steps](#configuration) to connect Emby or Jellyfin.
 
-You can also open **Settings → Marketplace → Add from link** and enter `https://github.com/gacopl/ha-mediabrowser`.
+You can also open **Settings → Marketplace → Add from link** and enter `https://github.com/faust93/ha-mediabrowser`.
 
 ## Configuration
 
@@ -253,6 +254,42 @@ data:
   media_content_id: '{"genres":"rock","recursive":"true","sort_by":"Random","limit":25}'
 ```
 
+### Service media_player.search_media
+Searches the server library and returns matching items as Home Assistant media search results. The returned `media_content_id` can be passed to `media_player.play_media`.
+
+|Service data attribute|Optional|Description|
+|-|-|-|
+|`target`|no|Any `device_id`, `entity_id` or `area_id` that is supported by the mediabrowser integration|
+|`search_query`|no|Text to search for. Used as the server's `SearchTerm` unless overridden by the JSON query.|
+|`media_content_id`|yes|An item ID to search inside, or a JSON object (delimited by `{`) containing Emby/Jellyfin item query parameters. Keys may use `snake_case` or `CamelCase`. JSON parameters override the values derived from the other action fields.|
+|`media_content_type`|yes|Limits the search to a media type, such as `movie`, `music` or `tvshow`, unless the JSON query specifies `IncludeItemTypes`.|
+|`media_filter_classes`|yes|Limits returned results to the given Home Assistant media classes.|
+
+Simple search:
+
+```yaml
+action: media_player.search_media
+target:
+  entity_id: media_player.myflix_childroom
+data:
+  search_query: Avatar
+  media_content_type: movie
+```
+
+Search with additional server query parameters:
+
+```yaml
+action: media_player.search_media
+target:
+  entity_id: media_player.myflix_childroom
+data:
+  search_query: Avatar
+  media_content_id: '{"include_item_types":"Movie","sort_by":"SortName","limit":10}'
+  response_variable: results
+```
+
+Search is recursive by default. Set `"recursive":"false"` in `media_content_id` to search only the specified parent item. See the [Emby][emby-media-id] or [Jellyfin][jellyfin-media-id] item query documentation for available parameters.
+
 ## Events
 
 Various events can be fired by the integration, all of them starting with `mediabrowser_` Depending on the event, several information is passed along with it. Unfortunatelly the only way to know what data is avaialble is to look into schemas published by Emby or Jellyfin or in their source code. Of course, you can experient yourself in the *Developper Tools* by subscribing to such events:
@@ -310,6 +347,7 @@ If you want to contribute to this please read the [Contribution guidelines](CONT
 [sensor]: https://www.home-assistant.io/integrations/#sensor
 [button]: https://www.home-assistant.io/integrations/#button
 [play_media]: #service-mediaplayerplay_media
+[search_media]: #service-mediaplayersearch_media
 
 [emby-command]: http://swagger.emby.media/?staticview=true#/SessionsService/postSessionsByIdCommand
 [jellyfin-command]: https://api.jellyfin.org/#tag/Session/operation/SendGeneralCommand
